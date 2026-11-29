@@ -25,10 +25,45 @@ function loadConfig() {
   }
 }
 
-async function getJson(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`${new URL(url).host} responded ${res.status}`);
-  return res.json();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Upstream APIs occasionally answer with a brief 5xx (Open-Meteo's 503s, for
+// one), so try a few times before giving up. 4xx means our request is wrong;
+// retrying won't help.
+async function getJson(url, attempts = 3) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      if (res.ok) return await res.json();
+      const err = new Error(`${new URL(url).host} responded ${res.status}`);
+      err.retryable = res.status >= 500 || res.status === 429;
+      throw err;
+    } catch (err) {
+      const retryable = err.retryable ?? true; // network errors and timeouts
+      if (!retryable || attempt >= attempts) throw err;
+      await sleep(400 * attempt);
+    }
+  }
+}
+
+// Remember the last good answer per key. Fresh answers are reused for
+// `freshMs` (fewer upstream calls); if the upstream is down, the last good
+// answer is served for up to `staleMs` instead of showing an error.
+const cache = new Map();
+async function cached(key, freshMs, staleMs, loader) {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < freshMs) return hit.value;
+  try {
+    const value = await loader();
+    cache.set(key, { at: Date.now(), value });
+    return value;
+  } catch (err) {
+    if (hit && Date.now() - hit.at < staleMs) {
+      console.warn(`${err.message}; serving saved ${key.split(':')[0]} from ${new Date(hit.at).toLocaleTimeString()}`);
+      return hit.value;
+    }
+    throw err;
+  }
 }
 
 // Weather: Open-Meteo (free, no API key).
@@ -131,7 +166,8 @@ const server = http.createServer((req, res) => {
   } else if (pathname === '/api/config') {
     sendJson(res, 200, { greeting: config.greeting });
   } else if (pathname === '/api/weather') {
-    handleApi(res, () => getWeather(config));
+    // Weather changes slowly: reuse for 5 minutes, fall back for up to 3 hours.
+    handleApi(res, () => cached(`weather:${config.city}:${config.units}`, 5 * 60_000, 3 * 3_600_000, () => getWeather(config)));
   } else if (pathname === '/api/nfl') {
     handleApi(res, getNfl);
   } else {
