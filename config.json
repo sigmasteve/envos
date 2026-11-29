@@ -1,0 +1,6 @@
+{
+  "greeting": "Hello, World!",
+  "city": "New York",
+  "units": "fahrenheit",
+  "port": 3000
+}

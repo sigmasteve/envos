@@ -1,0 +1,13 @@
+{
+  "name": "envos",
+  "version": "0.1.0",
+  "description": "Hello world: a local website showing the weather and this week's NFL scores",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

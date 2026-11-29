@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello, World</title>
+<style>
+  :root {
+    --bg: #f3f5f8;
+    --card: #ffffff;
+    --text: #17202b;
+    --muted: #64707f;
+    --line: #e2e7ee;
+    --accent: #1565c0;
+    --live: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10151c;
+      --card: #1a212b;
+      --text: #e8edf3;
+      --muted: #94a1b2;
+      --line: #2a3442;
+      --accent: #6cb2ff;
+      --live: #ff6b6b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 24px; }
+  h1 { margin: 0; font-size: 2rem; letter-spacing: -0.02em; }
+  h2 { margin: 0; font-size: 1.1rem; }
+  .muted { color: var(--muted); font-size: 0.9rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+  .card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 16px; }
+  .error { color: var(--live); }
+
+  /* Weather */
+  .now { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-bottom: 18px; }
+  .now-main { display: flex; align-items: center; gap: 12px; }
+  .now-icon { font-size: 3rem; line-height: 1; }
+  .now-temp { font-size: 3rem; font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
+  .now-facts { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+  .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+  .day { text-align: center; padding: 10px 4px; border: 1px solid var(--line); border-radius: 10px; }
+  .day-name { font-weight: 600; font-size: 0.85rem; }
+  .day-icon { font-size: 1.5rem; margin: 2px 0; }
+  .day-temps { font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+  .day-rain { font-size: 0.75rem; color: var(--accent); min-height: 1.1em; }
+  @media (max-width: 560px) {
+    .days { grid-template-columns: repeat(4, 1fr); }
+  }
+
+  /* NFL */
+  .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .game { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .game-status { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; color: var(--muted); margin-bottom: 8px; }
+  .game.live .game-status span:first-child { color: var(--live); font-weight: 700; }
+  .team { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+  .team img { width: 26px; height: 26px; object-fit: contain; flex: none; }
+  .team-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .team-record { color: var(--muted); font-size: 0.8rem; margin-left: 6px; }
+  .team-score { font-weight: 600; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+  .game.final .team:not(.winner) { color: var(--muted); }
+  .game.final .team.winner .team-name, .game.final .team.winner .team-score { font-weight: 700; }
+  footer { text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="greeting">Hello, World!</h1>
+    <span class="muted" id="today"></span>
+  </header>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 id="weather-title">Weather</h2>
+      <span class="muted" id="weather-sub"></span>
+    </div>
+    <div id="weather" class="muted">Loading weather…</div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 id="nfl-title">NFL scores</h2>
+      <span class="muted" id="nfl-sub"></span>
+    </div>
+    <div id="nfl" class="muted">Loading scores…</div>
+  </section>
+
+  <footer class="muted">
+    Weather from Open-Meteo · Scores from ESPN · <span id="updated"></span>
+  </footer>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  // Everything from the APIs goes through esc() before it touches innerHTML.
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ));
+
+  // WMO weather codes -> [icon, description]
+  function describe(code) {
+    if (code === 0) return ['☀️', 'Clear'];
+    if (code === 1) return ['🌤️', 'Mostly clear'];
+    if (code === 2) return ['⛅', 'Partly cloudy'];
+    if (code === 3) return ['☁️', 'Overcast'];
+    if (code <= 48) return ['🌫️', 'Fog'];
+    if (code <= 57) return ['🌦️', 'Drizzle'];
+    if (code <= 67) return ['🌧️', 'Rain'];
+    if (code <= 77) return ['🌨️', 'Snow'];
+    if (code <= 82) return ['🌧️', 'Showers'];
+    if (code <= 86) return ['🌨️', 'Snow showers'];
+    return ['⛈️', 'Thunderstorm'];
+  }
+
+  async function load(url) {
+    const res = await fetch(url);
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || 'Request failed');
+    return body;
+  }
+
+  async function showWeather() {
+    try {
+      const wx = await load('/api/weather');
+      const [icon, label] = describe(wx.current.code);
+      const deg = (n) => `${Math.round(n)}°`;
+
+      $('weather-title').textContent = `Weather in ${wx.place}`;
+      $('weather-sub').textContent = label;
+      $('weather').className = '';
+      $('weather').innerHTML = `
+        <div class="now">
+          <div class="now-main">
+            <span class="now-icon">${icon}</span>
+            <span class="now-temp">${Math.round(wx.current.temp)}${esc(wx.tempUnit)}</span>
+          </div>
+          <div class="now-facts muted">
+            <span>Feels like ${deg(wx.current.feelsLike)}</span>
+            <span>Wind ${Math.round(wx.current.wind)} ${esc(wx.windUnit)}</span>
+            <span>Humidity ${Math.round(wx.current.humidity)}%</span>
+          </div>
+        </div>
+        <div class="days">
+          ${wx.days.map((day, i) => {
+            const [dayIcon, dayLabel] = describe(day.code);
+            // Noon avoids the date slipping a day across time zones.
+            const name = i === 0 ? 'Today'
+              : new Date(day.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short' });
+            return `
+              <div class="day" title="${esc(dayLabel)}">
+                <div class="day-name">${esc(name)}</div>
+                <div class="day-icon">${dayIcon}</div>
+                <div class="day-temps">${deg(day.high)} <span class="muted">${deg(day.low)}</span></div>
+                <div class="day-rain">${day.rainChance >= 20 ? `💧 ${Math.round(day.rainChance)}%` : ''}</div>
+              </div>`;
+          }).join('')}
+        </div>`;
+    } catch (err) {
+      $('weather').className = 'error';
+      $('weather').textContent = `Couldn't load the weather: ${err.message}`;
+    }
+  }
+
+  function teamRow(team, showScore) {
+    return `
+      <div class="team ${team.winner ? 'winner' : ''}">
+        ${team.logo ? `<img src="${esc(team.logo)}" alt="">` : ''}
+        <span class="team-name">${esc(team.name)}<span class="team-record">${esc(team.record)}</span></span>
+        <span class="team-score">${showScore ? esc(team.score) : ''}</span>
+      </div>`;
+  }
+
+  async function showNfl() {
+    try {
+      const nfl = await load('/api/nfl');
+      $('nfl-title').textContent = nfl.week ? `NFL scores · Week ${nfl.week}` : 'NFL scores';
+      $('nfl-sub').textContent = nfl.season;
+      $('nfl').className = '';
+
+      if (!nfl.games.length) {
+        $('nfl').className = 'muted';
+        $('nfl').textContent = 'No games scheduled this week.';
+        return;
+      }
+
+      $('nfl').innerHTML = `<div class="games">${nfl.games.map((game) => {
+        const started = game.state !== 'pre';
+        const kind = game.state === 'in' ? 'live' : game.state === 'post' ? 'final' : 'upcoming';
+        const status = started ? game.detail : new Date(game.date).toLocaleString(undefined, {
+          weekday: 'short', hour: 'numeric', minute: '2-digit',
+        });
+        return `
+          <div class="game ${kind}">
+            <div class="game-status">
+              <span>${game.state === 'in' ? '● ' : ''}${esc(status)}</span>
+              <span>${game.state === 'post' ? '' : esc(game.tv)}</span>
+            </div>
+            ${teamRow(game.away, started)}
+            ${teamRow(game.home, started)}
+          </div>`;
+      }).join('')}</div>`;
+    } catch (err) {
+      $('nfl').className = 'error';
+      $('nfl').textContent = `Couldn't load NFL scores: ${err.message}`;
+    }
+  }
+
+  async function refresh() {
+    await Promise.all([showWeather(), showNfl()]);
+    $('updated').textContent = `Updated ${new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+  }
+
+  $('today').textContent = new Date().toLocaleDateString(undefined, {
+    weekday: 'long', month: 'long', day: 'numeric',
+  });
+  load('/api/config').then((config) => {
+    $('greeting').textContent = config.greeting;
+    document.title = config.greeting;
+  }).catch(() => {});
+
+  refresh();
+  setInterval(refresh, 60_000); // keeps live scores current
+</script>
+</body>
+</html>
